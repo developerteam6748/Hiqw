@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+<title>FreeChat</title>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<style>
+:root{
+  --primary:#25D366;
+  --dark:#128C7E;
+  --bg:#ece5dd;
+  --me:#dcf8c6;
+  --text:#1f2937;
+}
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  touch-action:manipulation;
+  user-select:none;
+}
+
+html,body{
+  height:100%;
+  background:var(--bg);
+  font-family:system-ui;
+  overflow:hidden;
+}
+
+header{
+  background:linear-gradient(135deg,var(--dark),var(--primary));
+  color:white;
+  padding:14px;
+  text-align:center;
+  font-weight:600;
+}
+
+#status{
+  font-size:12px;
+  opacity:.9;
+}
+
+.page{
+  display:none;
+  height:calc(100vh - 70px);
+}
+
+.page.active{
+  display:block;
+}
+
+.btn{
+  width:100%;
+  padding:14px;
+  border:none;
+  border-radius:16px;
+  background:var(--dark);
+  color:white;
+  font-size:15px;
+  margin:8px 0;
+}
+
+input{
+  width:100%;
+  padding:12px;
+  border-radius:14px;
+  border:1px solid #ddd;
+  font-size:14px;
+  margin:6px 0;
+}
+
+#messages{
+  height:60vh;
+  overflow-y:auto;
+  padding:10px;
+}
+
+.msg{
+  max-width:75%;
+  padding:12px;
+  margin:6px 0;
+  border-radius:14px;
+  background:white;
+}
+
+.me{
+  background:var(--me);
+  margin-left:auto;
+}
+
+.time{
+  font-size:10px;
+  opacity:.6;
+  text-align:right;
+  margin-top:4px;
+}
+
+img{
+  max-width:100%;
+  border-radius:10px;
+}
+
+.call{
+  position:relative;
+  height:100%;
+  background:black;
+}
+
+video{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+}
+
+#local{
+  position:absolute;
+  top:10px;
+  right:10px;
+  width:120px;
+  border:2px solid white;
+  border-radius:10px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+FreeChat  
+<div id="status">🔴 Connecting...</div>
+</header>
+
+<!-- HOME -->
+<div class="page active" id="home">
+  <button class="btn" onclick="show('add')">➕ Add Friend</button>
+</div>
+
+<!-- ADD -->
+<div class="page" id="add">
+  <h3>Your ID</h3>
+  <input id="myid" readonly>
+  <button class="btn" onclick="copy()">Copy ID</button>
+
+  <h3>Friend ID</h3>
+  <input id="fid">
+  <button class="btn" onclick="connect()">Connect</button>
+
+  <button class="btn" onclick="show('home')">⬅ Back</button>
+</div>
+
+<!-- CHAT -->
+<div class="page" id="chat">
+  <div id="messages"></div>
+
+  <input type="file" id="file">
+  <input id="text" placeholder="Type message...">
+
+  <button class="btn" onclick="send()">Send</button>
+  <button class="btn" onclick="videoCall()">📹 Video Call</button>
+</div>
+
+<!-- CALL -->
+<div class="page" id="call">
+  <div class="call">
+    <video id="remote" autoplay></video>
+    <video id="local" autoplay muted></video>
+    <button class="btn" onclick="endCall()" style="position:absolute;bottom:10px;">End Call</button>
+  </div>
+</div>
+
+<script>
+let peer=new Peer();
+let conn,call,stream;
+
+function show(p){
+ document.querySelectorAll('.page').forEach(x=>x.classList.remove("active"));
+ document.getElementById(p).classList.add("active");
+}
+
+peer.on("open",id=>{
+ myid.value=id;
+ status.innerText="🟢 Online";
+});
+
+peer.on("connection",c=>{
+ conn=c;
+ setup();
+ show("chat");
+});
+
+peer.on("call",c=>{
+ navigator.mediaDevices.getUserMedia({video:true,audio:true}).then(s=>{
+  stream=s;
+  local.srcObject=s;
+  c.answer(s);
+  c.on("stream",r=>{
+    remote.srcObject=r;
+    show("call");
+  });
+ });
+});
+
+function connect(){
+ if(fid.value===myid.value) return alert("Same ID");
+ conn=peer.connect(fid.value);
+ setup();
+ show("chat");
+}
+
+function setup(){
+ conn.on("data",d=>{
+  if(d.type==="text") add(d.msg,false,d.time);
+  if(d.type==="img") addImg(d.data,false);
+ });
+}
+
+function time(){
+ let d=new Date();
+ return d.getHours().toString().padStart(2,"0")+":"+
+        d.getMinutes().toString().padStart(2,"0");
+}
+
+function send(){
+ if(!conn) return;
+
+ if(file.files.length){
+  let r=new FileReader();
+  r.onload=()=>{
+    conn.send({type:"img",data:r.result});
+    addImg(r.result,true);
+  };
+  r.readAsDataURL(file.files[0]);
+  file.value="";
+  return;
+ }
+
+ if(!text.value) return;
+ conn.send({type:"text",msg:text.value,time:time()});
+ add(text.value,true,time());
+ text.value="";
+}
+
+function add(m,me,t){
+ let d=document.createElement("div");
+ d.className="msg"+(me?" me":"");
+ d.innerHTML=m+`<div class="time">${t||""}</div>`;
+ messages.appendChild(d);
+ messages.scrollTop=messages.scrollHeight;
+}
+
+function addImg(src,me){
+ let d=document.createElement("div");
+ d.className="msg"+(me?" me":"");
+ d.innerHTML=`<img src="${src}">`;
+ messages.appendChild(d);
+}
+
+function videoCall(){
+ navigator.mediaDevices.getUserMedia({video:true,audio:true}).then(s=>{
+  stream=s;
+  local.srcObject=s;
+  call=peer.call(fid.value,s);
+  call.on("stream",r=>{
+    remote.srcObject=r;
+    show("call");
+  });
+ });
+}
+
+function endCall(){
+ if(call) call.close();
+ if(stream) stream.getTracks().forEach(t=>t.stop());
+ show("chat");
+}
+
+function copy(){
+ myid.select();
+ document.execCommand("copy");
+ alert("Copied");
+}
+
+text.addEventListener("keydown",e=>{
+ if(e.key==="Enter") send();
+});
+</script>
+
+</body>
+</html>
